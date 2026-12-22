@@ -718,6 +718,17 @@ async def send_message_stream(conversation_id: str, body: SendMessageRequest, ht
             actual_cost = await pricing.compute_actual_cost(cost_log)
             yield f"data: {json.dumps({'type': 'cost_complete', 'data': actual_cost})}\n\n"
 
+            # Save before waiting on the title, so a dropped connection during
+            # that wait cannot lose a finished (and already paid for) run.
+            storage.add_assistant_message(
+                conversation_id,
+                stage1_results,
+                stage2_results,
+                stage3_result,
+                actual_cost,
+                {"label_to_model": label_to_model, "aggregate_rankings": aggregate_rankings, "run_record": run_record(body.content, web, settings, body.attachment_meta)}
+            )
+
             # Wait for title generation if it was started
             if title_task:
                 title = None
@@ -728,16 +739,6 @@ async def send_message_stream(conversation_id: str, body: SendMessageRequest, ht
                         title = item
                 storage.update_conversation_title(conversation_id, title)
                 yield f"data: {json.dumps({'type': 'title_complete', 'data': {'title': title}})}\n\n"
-
-            # Save complete assistant message
-            storage.add_assistant_message(
-                conversation_id,
-                stage1_results,
-                stage2_results,
-                stage3_result,
-                actual_cost,
-                {"label_to_model": label_to_model, "aggregate_rankings": aggregate_rankings, "run_record": run_record(body.content, web, settings, body.attachment_meta)}
-            )
 
             # Send completion event
             yield f"data: {json.dumps({'type': 'complete'})}\n\n"
