@@ -5,7 +5,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from backend import main
-from backend.preflight import build_preflight, manifest_entries, missing_message
+from backend.preflight import build_preflight, manifest_entries, refusal_message
 
 PLAN_SHA = "c6458d8a0cc8a3c2504d9cf3f9b914a8ca9177a6742d517dc2eba0e6cf789adf"
 AUDIT_SHA = "a" * 64
@@ -40,6 +40,10 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual([x["name"] for x in e], ["Table_Optimization_Plan.docx", "eea3014d-attachment.txt"])
         self.assertEqual(e[0]["sha256"], PLAN_SHA)
 
+    def test_reads_tab_separated_rows(self):
+        table = f"MANIFEST\nFile\tBytes\tSHA-256\tVersion\na.docx\t563762\t{AUDIT_SHA}\tv2_0\nb.docx\t10\t{PLAN_SHA}\tv1_2\n\nVersion check: ok."
+        self.assertEqual([x["name"] for x in manifest_entries(table)], ["a.docx", "b.docx"])
+
     def test_no_manifest_means_nothing_to_check(self):
         self.assertEqual(manifest_entries("just a question"), [])
 
@@ -51,7 +55,33 @@ class PreflightTests(unittest.TestCase):
         r = build_preflight(self.content)
         self.assertFalse(r["ok"])
         self.assertEqual([m["name"] for m in r["missing"]], ["eea3014d-attachment.txt"])
-        self.assertIn("eea3014d-attachment.txt", missing_message(r))
+        self.assertIn("eea3014d-attachment.txt", refusal_message(r))
+
+    def test_unlisted_attachment_stops_the_run(self):
+        listed = [block("Table_Optimization_Plan.docx", "plan"), block("eea3014d-attachment.txt", "audit")]
+        content = "\n\n".join(["", *listed, block("Council_Prompt.docx", PROMPT_DOC), block("Receipts.docx", "private")])
+        r = build_preflight(content)
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["extra"], ["Receipts.docx"])
+        self.assertIn("Receipts.docx", refusal_message(r))
+
+    def test_unreadable_manifest_refuses_instead_of_allowing_all(self):
+        r = build_preflight("MANIFEST\n- a.docx\n\n" + block("Receipts.docx", "private"))
+        self.assertFalse(r["ok"])
+        self.assertTrue(r["unreadable_manifest"])
+
+    def test_attachment_cannot_authorise_itself_or_a_namesake(self):
+        typed = "MANIFEST\na.docx"
+        smuggle = block("a.docx", "MANIFEST\nsecret.docx")
+        r = build_preflight("\n\n".join([typed, smuggle, block("secret.docx", "x"), block("a.docx", "other")]))
+        self.assertEqual(r["extra"], ["secret.docx", "a.docx"])
+
+    def test_typed_manifest_allows_only_listed_files(self):
+        content = "\n\n".join([PROMPT_DOC, block("Table_Optimization_Plan.docx", "plan"),
+                                 block("eea3014d-attachment.txt", "audit")])
+        self.assertTrue(build_preflight(content)["ok"])
+        r = build_preflight(content + "\n\n" + block("Receipts.docx", "private"))
+        self.assertEqual(r["extra"], ["Receipts.docx"])
 
     def test_table_has_name_chars_and_hash_for_every_attachment(self):
         r = build_preflight(self.content)
@@ -86,7 +116,7 @@ class EndpointTests(unittest.TestCase):
 
     def test_sending_is_refused_before_any_seat_is_called(self):
         with self.assertRaises(Exception) as cm:
-            main._refuse_if_manifest_file_missing(PreflightTests.content)
+            main._refuse_if_manifest_mismatch(PreflightTests.content)
         self.assertEqual(cm.exception.status_code, 422)
         self.assertIn("eea3014d-attachment.txt", cm.exception.detail)
 

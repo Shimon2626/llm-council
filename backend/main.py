@@ -19,7 +19,7 @@ from . import storage
 from . import config
 from . import pricing
 from . import openrouter_catalog
-from .preflight import build_preflight, missing_message, run_record
+from .preflight import build_preflight, refusal_message, run_record
 from .run_settings import resolve_settings, parse_int, parse_reasoning, clamp, HARD_MAX_CHARS
 from .council import run_full_council, generate_conversation_title, stage1_collect_responses, stage2_collect_rankings, stage3_synthesize_final, calculate_aggregate_rankings
 
@@ -523,17 +523,18 @@ async def preflight(request: PreflightRequest):
     """Table of every attachment (name, bytes, SHA-256, accepted/skipped and why)
     and the files the prompt's MANIFEST names that are not attached."""
     result = build_preflight(request.content, request.files)
-    if result["missing"]:
-        result["message"] = missing_message(result)
+    if not result["ok"]:
+        result["message"] = refusal_message(result)
     return result
 
 
-def _refuse_if_manifest_file_missing(content: str) -> None:
-    """Stop before any seat is called when the prompt's MANIFEST names a file
-    that is not attached (a silent gap made 7 of 8 seats review without it)."""
+def _refuse_if_manifest_mismatch(content: str) -> None:
+    """Stop before any seat is called when the attachments and the prompt's
+    MANIFEST differ: a listed file is absent (a silent gap made 7 of 8 seats
+    review without it), or an unlisted file would be sent to outside models."""
     result = build_preflight(content)
-    if result["missing"]:
-        raise HTTPException(status_code=422, detail=missing_message(result))
+    if not result["ok"]:
+        raise HTTPException(status_code=422, detail=refusal_message(result))
 
 
 @app.post("/api/estimate-cost")
@@ -596,7 +597,7 @@ async def send_message(conversation_id: str, request: SendMessageRequest):
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    _refuse_if_manifest_file_missing(request.content)
+    _refuse_if_manifest_mismatch(request.content)
 
     # Check if this is the first message
     is_first_message = len(conversation["messages"]) == 0
@@ -653,7 +654,7 @@ async def send_message_stream(conversation_id: str, body: SendMessageRequest, ht
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    _refuse_if_manifest_file_missing(body.content)
+    _refuse_if_manifest_mismatch(body.content)
 
     # Check if this is the first message
     is_first_message = len(conversation["messages"]) == 0

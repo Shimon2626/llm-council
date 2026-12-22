@@ -14,6 +14,7 @@ _NAME_RE = re.compile(r"^[\w][\w .()\-]*\.(?:docx|txt|xlsx|xls|pptx|zip|csv|md|p
 _BYTES_RE = re.compile(r"^\d+$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.I)
 _HEADER_CELLS = {"file", "bytes", "sha-256", "sha256", "version", "name", "size"}
+_HEADING_RE = re.compile(r"^\W*manifest\W*$", re.I | re.M)
 _VERSION_RE = re.compile(r"^v\d[\w.]*$", re.I)
 
 
@@ -32,9 +33,10 @@ def manifest_entries(text: str) -> List[Dict[str, Optional[str]]]:
     """Files listed under a MANIFEST heading. The table arrives as one cell per
     line (file, bytes, sha256, version, next file ...); reading stops at the
     first line that is not a table cell."""
-    lines = [l.strip() for l in text.splitlines()]
+    # A table arrives one cell per line or one tab-separated row per line.
+    lines = [c.strip() for l in text.splitlines() for c in l.split("\t")]
     try:
-        start = next(i for i, l in enumerate(lines) if l.upper() == "MANIFEST")
+        start = next(i for i, l in enumerate(lines) if _HEADING_RE.match(l))
     except StopIteration:
         return []
     entries: List[Dict[str, Optional[str]]] = []
@@ -52,6 +54,37 @@ def manifest_entries(text: str) -> List[Dict[str, Optional[str]]]:
         else:
             break
     return entries
+
+
+def _unlisted(typed: str, blocks: List[Dict[str, Any]]) -> Tuple[List[str], bool]:
+    """(attachments that may not be sent, MANIFEST unreadable).
+
+    A MANIFEST is also the full list of what may be sent. Only one source is
+    trusted, so another attachment cannot authorise itself: the typed prompt,
+    else the PROMPT FILE, else the single attachment that has a MANIFEST. A
+    MANIFEST that cannot be read refuses the run instead of allowing everything."""
+    if _HEADING_RE.search(typed):
+        source, own = typed, None
+    else:
+        carriers = [b for b in blocks if _HEADING_RE.search(b["text"])]
+        carriers = [b for b in carriers if b["prompt_file"]] or carriers
+        if not carriers:
+            return [], False
+        if len(carriers) > 1:
+            return [], True
+        source, own = carriers[0]["text"], carriers[0]
+    allowed = {e["name"].lower() for e in manifest_entries(source)}
+    if not allowed:
+        return [], True
+    extra, used = [], set()
+    for b in blocks:
+        name = b["name"].lower()
+        if b is own or (b["prompt_file"] and own is None):
+            continue
+        if name not in allowed or name in used:
+            extra.append(b["name"])
+        used.add(name)
+    return extra, False
 
 
 def build_preflight(content: str, client_files: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -95,19 +128,31 @@ def build_preflight(content: str, client_files: Optional[List[Dict[str, Any]]] =
             missing.append({"name": e["name"], "why": why})
         elif e["sha256"] and row.get("sha256") and e["sha256"] != row["sha256"].lower():
             warnings.append(f"{e['name']}: attached file's SHA-256 differs from the MANIFEST (a different version?)")
+    extra, unreadable = _unlisted(typed, blocks)
     return {
         "typed_prompt_chars": len(typed.strip()),
         "rows": rows,
         "manifest": [e["name"] for e in listed],
         "missing": missing,
+        "extra": extra,
+        "unreadable_manifest": unreadable,
         "warnings": warnings,
-        "ok": not missing,
+        "ok": not missing and not extra and not unreadable,
     }
 
 
-def missing_message(result: Dict[str, Any]) -> str:
-    names = "; ".join(f"{m['name']} ({m['why']})" for m in result["missing"])
-    return f"The prompt's MANIFEST lists files that are not attached, so no seat was asked: {names}. Attach them and send again."
+def refusal_message(result: Dict[str, Any]) -> str:
+    parts = []
+    if result["unreadable_manifest"]:
+        parts.append("The MANIFEST could not be read, or more than one attachment has one. "
+                     "Use one heading line MANIFEST followed by one file per line.")
+    if result["missing"]:
+        names = "; ".join(f"{m['name']} ({m['why']})" for m in result["missing"])
+        parts.append(f"The prompt's MANIFEST lists files that are not attached: {names}. Attach them.")
+    if result["extra"]:
+        parts.append(f"Attached files that the MANIFEST does not list: {'; '.join(result['extra'])}. "
+                     "Remove them, or add them to the MANIFEST if the models may see them.")
+    return "No seat was asked. " + " ".join(parts)
 
 
 def run_record(content: str, web_search: Optional[Dict[str, Any]] = None,
