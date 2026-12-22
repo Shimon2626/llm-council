@@ -192,6 +192,13 @@ function App() {
           case 'error':
             console.error('Stream error:', event.message);
             setIsLoading(false);
+            setCurrentConversation((prev) => {
+              const messages = [...prev.messages];
+              const last = messages[messages.length - 1];
+              messages[messages.length - 1] = { ...last, loading: {} };
+              return { ...prev, messages };
+            });
+            alert(event.message);
             break;
 
           default:
