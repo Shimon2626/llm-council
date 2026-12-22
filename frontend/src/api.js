@@ -3,6 +3,7 @@
  */
 
 import { buildRunPayload } from './runSettings.js';
+import { readSSE } from './sseStream.js';
 
 // Dev (vite) talks to the backend directly; a production build is served from
 // the same hostname as the API (nginx proxies /api), so the base is empty.
@@ -248,27 +249,6 @@ export const api = {
       throw await errorFromResponse(response, 'Failed to send message');
     }
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      const chunk = decoder.decode(value);
-      const lines = chunk.split('\n');
-
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6);
-          try {
-            const event = JSON.parse(data);
-            onEvent(event.type, event);
-          } catch (e) {
-            console.error('Failed to parse SSE event:', e);
-          }
-        }
-      }
-    }
+    await readSSE(response.body.getReader(), onEvent);
   },
 };
