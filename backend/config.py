@@ -103,6 +103,9 @@ COUNCIL_MODELS = [
 # Chairman model - synthesizes final response
 CHAIRMAN_MODEL = {"openrouter": "moonshotai/kimi-k3"}  # no NVIDIA listing as of 2026-10-28
 
+# Cheap, fast model that names a conversation after its first message.
+TITLE_MODEL = os.getenv("COUNCIL_TITLE_MODEL", "google/gemini-3.1-flash-lite")
+
 # Data directory for conversation storage
 DATA_DIR = "data/conversations"
 
