@@ -51,12 +51,12 @@ Edit `backend/config.py`. Each seat maps providers to model slugs:
 
 ```python
 COUNCIL_MODELS = [
-    {"openrouter": "moonshotai/kimi-k3"},
+    {"openrouter": "moonshotai/kimi-k3.1-pro"},
     {"nvidia": "nvidia/nemotron-3-ultra-550b-a55b",
      "openrouter_free": "nvidia/nemotron-3-ultra-550b-a55b:free",
      "openrouter": "nvidia/nemotron-3-ultra-550b-a55b"},
 ]
-CHAIRMAN_MODEL = {"openrouter": "moonshotai/kimi-k3"}
+CHAIRMAN_MODEL = {"openrouter": "moonshotai/kimi-k3.1-pro"}
 ```
 
 Check a slug against the provider's model list before adding it.
