@@ -2,6 +2,7 @@ import { usePersistedState } from '../persistedState';
 import { upgradeSeats, upgradeSeat } from '../modelUpgrades';
 import { matchesSearch } from '../modelSearch';
 import { stripImageData } from '../stripImages';
+import { attachedReports } from '../reportGuard';
 import ProgressBar from './ProgressBar';
 import { useState, useEffect, useRef } from 'react';
 import { reportFileName, typedPrompt, attachmentPreviewBlocks, attachmentTable, settingsTable, healthLines, seatTable } from '../reportText';
@@ -327,6 +328,10 @@ export default function ChatInterface({
     if ((input.trim() || attachments.length > 0) && !isLoading && !attachmentsUploading) {
       const check = await runPreflight();
       if (check && !check.ok) return; // MANIFEST names a file that is not attached: stop, say which
+      const reports = attachedReports(attachments);
+      if (reports.length && !window.confirm(
+        `${reports.join(', ')} is an earlier council report, not the original document. Its file previews are only the first 600 characters. Send it anyway?`
+      )) return;
       onSendMessage(
         buildMessageContent(),
         councilModelsPayload(),
