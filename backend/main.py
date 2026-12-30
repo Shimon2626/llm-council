@@ -687,6 +687,12 @@ async def send_message_stream(conversation_id: str, body: SendMessageRequest, ht
                     yield f"data: {json.dumps({'type': 'progress', 'stage': 1, **item})}\n\n"
                 else:
                     stage1_results = item
+            # Each stage is saved as it finishes, so a restart or dropped
+            # connection keeps what has already been paid for.
+            message_index = storage.add_assistant_message(
+                conversation_id, stage1_results, None, None, incomplete=True,
+                metadata={"run_record": run_record(body.content, web, settings, body.attachment_meta)}
+            )
             yield f"data: {json.dumps({'type': 'stage1_complete', 'data': stage1_results})}\n\n"
 
             # Stage 2: Collect rankings
@@ -702,7 +708,12 @@ async def send_message_stream(conversation_id: str, body: SendMessageRequest, ht
                     stage2_result_pair = item
             stage2_results, label_to_model = stage2_result_pair
             aggregate_rankings = calculate_aggregate_rankings(stage2_results, label_to_model)
-            yield f"data: {json.dumps({'type': 'stage2_complete', 'data': stage2_results, 'metadata': {'label_to_model': label_to_model, 'aggregate_rankings': aggregate_rankings, 'run_record': run_record(body.content, web, settings, body.attachment_meta)}})}\n\n"
+            stage_metadata = {"label_to_model": label_to_model, "aggregate_rankings": aggregate_rankings, "run_record": run_record(body.content, web, settings, body.attachment_meta)}
+            storage.add_assistant_message(
+                conversation_id, stage1_results, stage2_results, None,
+                metadata=stage_metadata, message_index=message_index, incomplete=True
+            )
+            yield f"data: {json.dumps({'type': 'stage2_complete', 'data': stage2_results, 'metadata': stage_metadata})}\n\n"
 
             # Stage 3: Synthesize final answer
             yield f"data: {json.dumps({'type': 'stage3_start'})}\n\n"
@@ -712,6 +723,11 @@ async def send_message_stream(conversation_id: str, body: SendMessageRequest, ht
                     yield ": heartbeat\n\n"
                 else:
                     stage3_result = item
+            # Saved before the cost lookup, which can fail or be cut off.
+            storage.add_assistant_message(
+                conversation_id, stage1_results, stage2_results, stage3_result,
+                metadata=stage_metadata, message_index=message_index
+            )
             yield f"data: {json.dumps({'type': 'stage3_complete', 'data': stage3_result})}\n\n"
 
             # Actual cost — real token usage from every response actually
@@ -727,7 +743,8 @@ async def send_message_stream(conversation_id: str, body: SendMessageRequest, ht
                 stage2_results,
                 stage3_result,
                 actual_cost,
-                {"label_to_model": label_to_model, "aggregate_rankings": aggregate_rankings, "run_record": run_record(body.content, web, settings, body.attachment_meta)}
+                stage_metadata,
+                message_index=message_index
             )
 
             # Wait for title generation if it was started

@@ -74,8 +74,11 @@ def save_conversation(conversation: Dict[str, Any]):
     ensure_data_dir()
 
     path = get_conversation_path(conversation['id'])
-    with open(path, 'w') as f:
+    # Replace atomically: a restart mid-write must not corrupt the file, which
+    # now already holds paid results from earlier stages.
+    with open(path + '.tmp', 'w') as f:
         json.dump(conversation, f, indent=2)
+    os.replace(path + '.tmp', path)
 
 
 def list_conversations() -> List[Dict[str, Any]]:
@@ -133,10 +136,12 @@ def add_assistant_message(
     stage2: List[Dict[str, Any]],
     stage3: Dict[str, Any],
     actual_cost: Optional[Dict[str, Any]] = None,
-    metadata: Optional[Dict[str, Any]] = None
-):
+    metadata: Optional[Dict[str, Any]] = None,
+    message_index: Optional[int] = None,
+    incomplete: bool = False
+) -> int:
     """
-    Add an assistant message with all 3 stages to a conversation.
+    Save an assistant message, whole or as far as the run has got.
 
     Args:
         conversation_id: Conversation identifier
@@ -150,6 +155,12 @@ def add_assistant_message(
             persisted so the label map and aggregate survive a reload — the
             frontend reads these from msg.metadata. Messages saved before this
             field existed simply have no "metadata" key.
+        message_index: index returned by an earlier save of this same run, to
+            overwrite that message instead of appending another.
+        incomplete: True while later stages are still to come.
+
+    Returns:
+        Index of the saved message in the conversation.
     """
     conversation = get_conversation(conversation_id)
     if conversation is None:
@@ -171,9 +182,17 @@ def add_assistant_message(
         if metadata.get("run_record") is not None:
             message["metadata"]["run_record"] = metadata["run_record"]
 
-    conversation["messages"].append(message)
+    if incomplete:
+        message["incomplete"] = True
+
+    if message_index is None:
+        message_index = len(conversation["messages"])
+        conversation["messages"].append(message)
+    else:
+        conversation["messages"][message_index] = message
 
     save_conversation(conversation)
+    return message_index
 
 
 def update_conversation_title(conversation_id: str, title: str):
