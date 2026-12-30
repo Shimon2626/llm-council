@@ -365,6 +365,9 @@ export default function ChatInterface({
 
   const buildMarkdownReport = (msg, userQuery) => {
     const lines = [`# LLM Council Report`, ``, `**Date:** ${new Date().toISOString()}`, ``];
+    if (msg.incomplete) {
+      lines.push(`**UNFINISHED RUN:** only the stages saved so far are included; there may be no final verdict.`, ``);
+    }
 
     if (userQuery) {
       // The typed prompt is printed in full. Attachments are listed with their
@@ -447,7 +450,9 @@ export default function ChatInterface({
       lines.push(``);
     }
 
-    lines.push(`## Stage 3 — Chairman Final Verdict (${msg.stage3?.model || 'unknown'})`, ``, msg.stage3?.response || '', ``);
+    if (msg.stage3) {
+      lines.push(`## Stage 3 — Chairman Final Verdict (${msg.stage3.model || 'unknown'})`, ``, msg.stage3.response || '', ``);
+    }
 
     return lines.join('\n');
   };
@@ -725,6 +730,13 @@ export default function ChatInterface({
                     </div>
                   )}
 
+                  {/* Only a message reloaded from storage carries this. */}
+                  {msg.incomplete && (
+                    <div className="stage-loading" style={{ color: '#c0392b' }}>
+                      <span>⚠ This run has not finished. These are the stages saved so far; if it was interrupted, the rest will not arrive.</span>
+                    </div>
+                  )}
+
                   {/* Stage 1 */}
                   {msg.loading?.stage1 && (
                     <div className="stage-loading">
@@ -761,7 +773,7 @@ export default function ChatInterface({
                   )}
                   {msg.stage3 && <Stage3 finalResponse={msg.stage3} />}
 
-                  {msg.stage3 && (
+                  {(msg.stage3 || msg.incomplete) && (
                     <button
                       type="button"
                       className="download-report-button"
