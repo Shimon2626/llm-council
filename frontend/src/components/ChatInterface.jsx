@@ -1,5 +1,6 @@
 import { usePersistedState } from '../persistedState';
 import { upgradeSeats, upgradeSeat } from '../modelUpgrades';
+import { matchesSearch } from '../modelSearch';
 import ProgressBar from './ProgressBar';
 import { useState, useEffect, useRef } from 'react';
 import { reportFileName, typedPrompt, attachmentPreviewBlocks, attachmentTable, settingsTable, healthLines, seatTable } from '../reportText';
@@ -67,6 +68,7 @@ export default function ChatInterface({
   // Full live OpenRouter catalog (id strings only), fetched once — used only
   // to validate a free-typed custom slug, not rendered as a checkbox list.
   const [openRouterCatalog, setOpenRouterCatalog] = useState(null);
+  const [modelSearch, setModelSearch] = useState('');
   const [customSeatInput, setCustomSeatInput] = useState('');
   const [customSeatError, setCustomSeatError] = useState('');
   const [customChairmanInput, setCustomChairmanInput] = useState('');
@@ -475,6 +477,14 @@ export default function ChatInterface({
 
       {showModelPicker && (
         <div className="model-picker-panel">
+          <input
+            type="search"
+            className="model-picker-search"
+            placeholder="Search models, e.g. claude or kimi"
+            aria-label="Search models"
+            value={modelSearch}
+            onChange={(e) => setModelSearch(e.target.value)}
+          />
           {['nvidia', 'openrouter'].map((provider) => {
             // Custom-added seats (typed via the field below, only possible for
             // OpenRouter) aren't in the curated AVAILABLE_MODELS list — merge
@@ -484,7 +494,7 @@ export default function ChatInterface({
             const custom = selectedSeats
               .filter((s) => s.provider === provider && !curated.includes(s.model))
               .map((s) => s.model);
-            const models = [...curated, ...custom];
+            const models = [...curated, ...custom].filter((m) => matchesSearch(provider, m, modelSearch));
             return (
               <div key={provider} className="model-picker-group">
                 <div className="model-picker-group-label">{provider === 'nvidia' ? 'NVIDIA' : 'OpenRouter'}</div>
@@ -541,7 +551,7 @@ export default function ChatInterface({
                 selectedChairman?.provider === provider && !curated.includes(selectedChairman.model)
                   ? [selectedChairman.model]
                   : [];
-              return [...curated, ...custom].map((model) => (
+              return [...curated, ...custom].filter((m) => matchesSearch(provider, m, modelSearch)).map((model) => (
                 <label key={`${provider}:${model}`} className="model-picker-option">
                   <input
                     type="radio"
