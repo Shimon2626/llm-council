@@ -14,7 +14,12 @@ _NAME_RE = re.compile(r"^[\w][\w .()\-]*\.(?:docx|txt|xlsx|xls|pptx|zip|csv|md|p
 _BYTES_RE = re.compile(r"^\d+$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.I)
 _HEADER_CELLS = {"file", "bytes", "sha-256", "sha256", "version", "name", "size"}
-_HEADING_RE = re.compile(r"^\W*manifest\W*$", re.I | re.M)
+_HEADING_RE = re.compile(r"^\W*(?:\d+[.)][ \t]+)?manifest\W*$", re.I | re.M)
+# "Document x_v3.docx" or "File: a.docx"; a bare space only before a name that cannot be the label's own words.
+_LABEL_RE = re.compile(r"^(?:document|source check file|source file|file|attachment)(?::\s*|\s+(?=[^\s]*[_-][^\s]*$))", re.I)
+_ITEM_RE = re.compile(r"^\d+[.)]\s+")
+_NUMBERED_RE = re.compile(r"^(?:#+\s*)?\d+[.)]\s+\S")
+_CONVERTED_RE = re.compile(r"(\.(?:docx|xlsx|pptx|pdf))\.(?:md|txt)$", re.I)
 _VERSION_RE = re.compile(r"^v\d[\w.]*$", re.I)
 
 
@@ -27,6 +32,11 @@ def split_query(content: str) -> Tuple[str, List[Dict[str, Any]]]:
     typed = content.split("\n\n**Attached file:", 1)[0] if "**Attached file:" in content else content
     blocks = [{"name": m.group(1), "text": m.group(3), "prompt_file": bool(m.group(2))} for m in _BLOCK_RE.finditer(content)]
     return typed, blocks
+
+
+def _listed_name(attached: str) -> str:
+    """A text copy of a listed document (x.docx.md) counts as that document."""
+    return _CONVERTED_RE.sub(r"\1", attached.lower())
 
 
 def manifest_entries(text: str) -> List[Dict[str, Optional[str]]]:
@@ -43,6 +53,7 @@ def manifest_entries(text: str) -> List[Dict[str, Optional[str]]]:
     for line in lines[start + 1:]:
         if not line:
             continue
+        line = _ITEM_RE.sub("", line)
         if line.lower() in _HEADER_CELLS:
             continue
         if _NAME_RE.match(line):
@@ -53,7 +64,32 @@ def manifest_entries(text: str) -> List[Dict[str, Optional[str]]]:
             continue
         else:
             break
-    return entries
+    return entries or _section_entries(lines, start)
+
+
+def _section_entries(lines: List[str], start: int) -> List[Dict[str, Optional[str]]]:
+    """A numbered "1. Manifest" section holding an item/value table: every file
+    name up to the next numbered heading is listed."""
+    if not _NUMBERED_RE.match(lines[start]):
+        return []
+    names: Dict[str, None] = {}
+    for line in lines[start + 1:]:
+        name = _LABEL_RE.sub("", _ITEM_RE.sub("", line))
+        if _NAME_RE.match(name):
+            names[name] = None
+        elif _NUMBERED_RE.match(line):
+            break
+    return [{"name": n, "sha256": None} for n in names]
+
+
+def _is_numbered(text: str) -> bool:
+    return bool(_NUMBERED_RE.match(_HEADING_RE.search(text).group().strip()))
+
+
+def _has_manifest(block: Dict[str, Any]) -> bool:
+    """A numbered "3. Manifest" in an ordinary attached document is just a chapter."""
+    found = _HEADING_RE.search(block["text"])
+    return bool(found) and (block["prompt_file"] or not _is_numbered(block["text"]))
 
 
 def _unlisted(typed: str, blocks: List[Dict[str, Any]]) -> Tuple[List[str], bool]:
@@ -63,22 +99,22 @@ def _unlisted(typed: str, blocks: List[Dict[str, Any]]) -> Tuple[List[str], bool
     trusted, so another attachment cannot authorise itself: the typed prompt,
     else the PROMPT FILE, else the single attachment that has a MANIFEST. A
     MANIFEST that cannot be read refuses the run instead of allowing everything."""
-    if _HEADING_RE.search(typed):
+    if _HEADING_RE.search(typed) and (manifest_entries(typed) or not _is_numbered(typed)):
         source, own = typed, None
     else:
-        carriers = [b for b in blocks if _HEADING_RE.search(b["text"])]
+        carriers = [b for b in blocks if _has_manifest(b)]
         carriers = [b for b in carriers if b["prompt_file"]] or carriers
         if not carriers:
             return [], False
         if len(carriers) > 1:
             return [], True
         source, own = carriers[0]["text"], carriers[0]
-    allowed = {e["name"].lower() for e in manifest_entries(source)}
+    allowed = {_listed_name(e["name"]) for e in manifest_entries(source)}
     if not allowed:
         return [], True
     extra, used = [], set()
     for b in blocks:
-        name = b["name"].lower()
+        name = _listed_name(b["name"])
         if b is own or (b["prompt_file"] and own is None):
             continue
         if name not in allowed or name in used:
@@ -113,20 +149,20 @@ def build_preflight(content: str, client_files: Optional[List[Dict[str, Any]]] =
                      "text_chars": None, "text_sha256": None,
                      "status": c.get("status") or "skipped", "reason": c.get("reason") or "not sent to the council"})
 
-    accepted = {r["name"].lower(): r for r in rows if r["status"] == "accepted"}
+    accepted = {_listed_name(r["name"]): r for r in rows if r["status"] == "accepted"}
     listed: List[Dict[str, Optional[str]]] = []
-    for text in [typed] + [b["text"] for b in blocks]:
+    for text in [typed] + [b["text"] for b in blocks if _has_manifest(b)]:
         for e in manifest_entries(text):
-            if e["name"].lower() not in {l["name"].lower() for l in listed}:
+            if _listed_name(e["name"]) not in {_listed_name(l["name"]) for l in listed}:
                 listed.append(e)
     missing, warnings = [], []
     for e in listed:
-        row = accepted.get(e["name"].lower())
+        row = accepted.get(_listed_name(e["name"]))
         if row is None:
-            skipped = next((r for r in rows if r["name"].lower() == e["name"].lower()), None)
+            skipped = next((r for r in rows if _listed_name(r["name"]) == _listed_name(e["name"])), None)
             why = f"skipped: {skipped['reason']}" if skipped else "not attached"
             missing.append({"name": e["name"], "why": why})
-        elif e["sha256"] and row.get("sha256") and e["sha256"] != row["sha256"].lower():
+        elif e["sha256"] and row.get("sha256") and row["name"].lower() == e["name"].lower() and e["sha256"] != row["sha256"].lower():
             warnings.append(f"{e['name']}: attached file's SHA-256 differs from the MANIFEST (a different version?)")
     extra, unreadable = _unlisted(typed, blocks)
     return {

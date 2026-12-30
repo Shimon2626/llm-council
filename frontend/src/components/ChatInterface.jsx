@@ -1,6 +1,7 @@
 import { usePersistedState } from '../persistedState';
 import { upgradeSeats, upgradeSeat } from '../modelUpgrades';
 import { matchesSearch } from '../modelSearch';
+import { stripImageData } from '../stripImages';
 import ProgressBar from './ProgressBar';
 import { useState, useEffect, useRef } from 'react';
 import { reportFileName, typedPrompt, attachmentPreviewBlocks, attachmentTable, settingsTable, healthLines, seatTable } from '../reportText';
@@ -242,7 +243,7 @@ export default function ChatInterface({
           alert(`${file.name} looks like a binary file and can't be attached as text.`);
           return;
         }
-        setAttachments((prev) => [...prev, { name: file.name, content: text, kind: 'text' }]);
+        setAttachments((prev) => [...prev, { name: file.name, content: stripImageData(text), kind: 'text' }]);
       };
       reader.onerror = () => recordSkipped(file, 'the browser could not read the file');
       reader.readAsText(file);

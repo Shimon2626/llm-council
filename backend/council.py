@@ -70,6 +70,12 @@ def _seat_row(label: str, response: Optional[Dict[str, Any]], errors: List[Dict[
     return row
 
 
+# A few lines on a long document, while another seat writes pages, means the seat did not read it.
+NEAR_EMPTY_QUESTION_CHARS = 20_000
+NEAR_EMPTY_REPLY_CHARS = 600
+FULL_REPLY_CHARS = 3_000
+
+
 REASK_PART_TEXT = {
     "verdict": "the verdict: ONE line that is exactly AGREE, PARTLY AGREE or DISAGREE (nothing before it)",
     "table": "the table with one row for EACH of Q1 to Q12 (| Q# | KEEP/CHANGE/CUT | reason |)",
@@ -182,10 +188,17 @@ async def stage1_collect_responses(
             reasoning_effort=reasoning_effort, web_search=web_search, error_logs=error_logs,
             progress=progress, retry_ceiling=retry_ceiling)
         failed_labels = []
+        # If every seat is brief, brevity was asked for and nothing is replaced.
+        texts = [r["response"] for r in rows] + [(r or {}).get("content") or "" for r in responses.values()]
+        expects_pages = (len(user_query) >= NEAR_EMPTY_QUESTION_CHARS
+                         and max(map(len, texts), default=0) >= FULL_REPLY_CHARS)
         for label, response in responses.items():
             row = _seat_row(label, response, error_logs.get(label, []))
             if label in replaces:
                 row["replaces"] = replaces[label]
+            if expects_pages and row["status"] == "ok" and len(row["response"]) < NEAR_EMPTY_REPLY_CHARS:
+                row["status"] = "empty"
+                row["error_detail"] = f"near-empty reply to a long question: {row['response'][:300]}"
             rows.append(row)
             if row["status"] in ("error", "empty"):
                 failed_labels.append(label)

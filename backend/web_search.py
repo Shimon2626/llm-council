@@ -27,6 +27,9 @@ _LIVE = re.compile(
 )
 
 
+_NO_BROWSING = re.compile(r"\b(no browsing|do not browse|attached files are the only evidence)\b", re.I)
+
+
 def _user_text(query: str) -> str:
     return query.split("\n\n**Attached file:", 1)[0]
 
@@ -41,6 +44,8 @@ def resolve_web_search(mode: Optional[str], query: str) -> Dict:
     if mode == "off":
         return {"enabled": False, "mode": mode, "reason": "turned off for this run"}
     text = _user_text(query)
+    if _NO_BROWSING.search(text):
+        return {"enabled": False, "mode": mode, "reason": "the question forbids browsing"}
     if _URL.search(text):
         return {"enabled": True, "mode": mode, "reason": "the question contains a link to check"}
     hit = _LIVE.search(text)

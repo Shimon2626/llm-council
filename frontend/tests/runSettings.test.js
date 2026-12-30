@@ -12,7 +12,7 @@ const mem = (init = {}) => {
 
 test('defaults match the brief', () => {
   assert.deepEqual(DEFAULT_RUN_SETTINGS, {
-    stage1_max_tokens: '40000', retry_max_tokens_ceiling: '64000', stage1_reasoning_effort: 'low',
+    stage1_max_tokens: '40000', retry_max_tokens_ceiling: '64000', stage1_reasoning_effort: 'medium',
     chairman_reasoning_effort: 'medium', stage2_max_tokens: '12000', chairman_max_tokens: '40000', max_office_extract_chars: '400000',
   });
 });
@@ -33,7 +33,7 @@ test('save then load round-trips', () => {
 test('payload converts digit strings to ints and drops junk', () => {
   const p = buildRunPayload({ ...DEFAULT_RUN_SETTINGS, stage2_max_tokens: 'abc' });
   assert.equal(p.stage1_max_tokens, 40000);
-  assert.equal(p.stage1_reasoning_effort, 'low');
+  assert.equal(p.stage1_reasoning_effort, 'medium');
   assert.ok(!('stage2_max_tokens' in p));
   assert.equal(p.chairman_reasoning_effort, 'medium');
   assert.ok(!('chairman_reasoning_effort' in buildRunPayload({ ...DEFAULT_RUN_SETTINGS, chairman_reasoning_effort: 'extreme' })));
@@ -62,4 +62,13 @@ test('attachmentCutOff: missing flag falls back to the length heuristic', () => 
   assert.equal(attachmentCutOff(400000, 400000, undefined), true);
   assert.equal(attachmentCutOff(399999, 400000, null), false);
   assert.equal(attachmentCutOff(400000, 400000), true);
+});
+
+test('the old auto-saved low moves to medium; a low chosen since then stays', () => {
+  const store = (items) => ({ getItem: (k) => items[k] ?? null });
+  const low = JSON.stringify({ stage1_reasoning_effort: 'low', stage1_max_tokens: '9000' });
+  const old = loadRunSettings(store({ 'llm-council.runSettings.v1': low }));
+  assert.equal(old.stage1_reasoning_effort, 'medium');
+  assert.equal(old.stage1_max_tokens, '9000');
+  assert.equal(loadRunSettings(store({ 'llm-council.runSettings.v2': low })).stage1_reasoning_effort, 'low');
 });
