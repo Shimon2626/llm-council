@@ -1,4 +1,5 @@
 import { usePersistedState } from '../persistedState';
+import { upgradeSeats, upgradeSeat } from '../modelUpgrades';
 import ProgressBar from './ProgressBar';
 import { useState, useEffect, useRef } from 'react';
 import { reportFileName, typedPrompt, attachmentPreviewBlocks, attachmentTable, settingsTable, healthLines, seatTable } from '../reportText';
@@ -46,6 +47,11 @@ export default function ChatInterface({
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [selectedSeats, setSelectedSeats] = usePersistedState('council.seats', []); // [] means "use backend default council"
   const [selectedChairman, setSelectedChairman] = usePersistedState('council.chairman', null); // null means "use backend default chairman"
+  // Choices saved before a model version bump would keep calling the old version.
+  useEffect(() => {
+    setSelectedSeats(upgradeSeats);
+    setSelectedChairman(upgradeSeat);
+  }, [setSelectedSeats, setSelectedChairman]);
   // Strings, not numbers: lets the field be genuinely empty (falls back to the
   // backend's own default) instead of coercing to 0. No provider accepts a
   // literal "unlimited" — this is a per-request override of the finite cap.
@@ -101,7 +107,7 @@ export default function ChatInterface({
     });
   };
 
-  // Free-typed OpenRouter slugs (e.g. moonshotai/kimi-k3) aren't in the
+  // Free-typed OpenRouter slugs (e.g. moonshotai/kimi-k3.1-pro) aren't in the
   // curated checkbox list, so they're validated against the live catalog
   // (fetched once on mount) before being added as a seat — same trust bar
   // AVAILABLE_MODELS entries get, just checked at request time instead of
@@ -114,7 +120,7 @@ export default function ChatInterface({
       return;
     }
     if (!openRouterCatalog.includes(model)) {
-      setCustomSeatError(`"${model}" not found on OpenRouter. Check the exact slug (e.g. moonshotai/kimi-k3).`);
+      setCustomSeatError(`"${model}" not found on OpenRouter. Check the exact slug (e.g. moonshotai/kimi-k3.1-pro).`);
       return;
     }
     setCustomSeatError('');
@@ -143,7 +149,7 @@ export default function ChatInterface({
       return;
     }
     if (!openRouterCatalog.includes(model)) {
-      setCustomChairmanError(`"${model}" not found on OpenRouter. Check the exact slug (e.g. moonshotai/kimi-k3).`);
+      setCustomChairmanError(`"${model}" not found on OpenRouter. Check the exact slug (e.g. moonshotai/kimi-k3.1-pro).`);
       return;
     }
     setCustomChairmanError('');
@@ -501,7 +507,7 @@ export default function ChatInterface({
                     <input
                       type="text"
                       className="model-picker-custom-input"
-                      placeholder="Custom slug, e.g. moonshotai/kimi-k3"
+                      placeholder="Custom slug, e.g. moonshotai/kimi-k3.1-pro"
                       value={customSeatInput}
                       onChange={(e) => { setCustomSeatInput(e.target.value); setCustomSeatError(''); }}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomSeat(); } }}
@@ -552,7 +558,7 @@ export default function ChatInterface({
               <input
                 type="text"
                 className="model-picker-custom-input"
-                placeholder="Custom chairman slug, e.g. moonshotai/kimi-k3"
+                placeholder="Custom chairman slug, e.g. moonshotai/kimi-k3.1-pro"
                 value={customChairmanInput}
                 onChange={(e) => { setCustomChairmanInput(e.target.value); setCustomChairmanError(''); }}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomChairman(); } }}
