@@ -1,13 +1,15 @@
 // Per-run token and reasoning limits: defaults, storage, payload, estimates.
 // Pure helpers (no React) so they can be tested with node --test.
 
-export const STORAGE_KEY = 'llm-council.runSettings.v1';
+export const STORAGE_KEY = 'llm-council.runSettings.v2';
+// v1 saved the old 'low' seat default whether or not anyone had picked it.
+export const OLD_STORAGE_KEY = 'llm-council.runSettings.v1';
 export const CHARS_PER_TOKEN = 3.6;
 
 export const DEFAULT_RUN_SETTINGS = {
   stage1_max_tokens: '40000',
   retry_max_tokens_ceiling: '64000',
-  stage1_reasoning_effort: 'low',
+  stage1_reasoning_effort: 'medium',
   chairman_reasoning_effort: 'medium',
   stage2_max_tokens: '12000',
   chairman_max_tokens: '40000',
@@ -30,9 +32,11 @@ export const SETTING_FIELDS = [
 
 export function loadRunSettings(storage) {
   try {
-    const raw = storage && storage.getItem(STORAGE_KEY);
+    const current = storage && storage.getItem(STORAGE_KEY);
+    const raw = current || (storage && storage.getItem(OLD_STORAGE_KEY));
     if (!raw) return { ...DEFAULT_RUN_SETTINGS };
     const saved = JSON.parse(raw);
+    if (!current && saved.stage1_reasoning_effort === 'low') delete saved.stage1_reasoning_effort;
     const out = { ...DEFAULT_RUN_SETTINGS };
     for (const k of Object.keys(out)) {
       if (typeof saved[k] === 'string') out[k] = saved[k];
