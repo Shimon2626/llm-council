@@ -41,6 +41,14 @@ class Manifest(unittest.TestCase):
         self.assertTrue(build_preflight("Review this." + spec)["ok"])
 
 
+class NoInstructions(unittest.TestCase):
+    def test_files_without_a_question_or_prompt_file_are_refused(self):
+        self.assertTrue(build_preflight(attach("plan.md"))["no_instructions"])
+        self.assertFalse(build_preflight("Review this." + attach("plan.md"))["no_instructions"])
+        marked = "\n\n**Attached file: ask.md [PROMPT FILE]**\n```\nReview.\n```"
+        self.assertTrue(build_preflight(marked)["ok"])
+
+
 class Web(unittest.TestCase):
     def test_a_prompt_that_forbids_browsing_is_not_searched(self):
         self.assertFalse(resolve_web_search("auto", PROMPT)["enabled"])

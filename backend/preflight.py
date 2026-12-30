@@ -165,6 +165,7 @@ def build_preflight(content: str, client_files: Optional[List[Dict[str, Any]]] =
         elif e["sha256"] and row.get("sha256") and row["name"].lower() == e["name"].lower() and e["sha256"] != row["sha256"].lower():
             warnings.append(f"{e['name']}: attached file's SHA-256 differs from the MANIFEST (a different version?)")
     extra, unreadable = _unlisted(typed, blocks)
+    no_instructions = bool(blocks) and not typed.strip() and not any(b["prompt_file"] or _has_manifest(b) for b in blocks)
     return {
         "typed_prompt_chars": len(typed.strip()),
         "rows": rows,
@@ -173,12 +174,15 @@ def build_preflight(content: str, client_files: Optional[List[Dict[str, Any]]] =
         "extra": extra,
         "unreadable_manifest": unreadable,
         "warnings": warnings,
-        "ok": not missing and not extra and not unreadable,
+        "no_instructions": no_instructions,
+        "ok": not missing and not extra and not unreadable and not no_instructions,
     }
 
 
 def refusal_message(result: Dict[str, Any]) -> str:
     parts = []
+    if result["no_instructions"]:
+        parts.append("There are no instructions. Type your question, or mark the prompt attachment PROMPT FILE.")
     if result["unreadable_manifest"]:
         parts.append("The MANIFEST could not be read, or more than one attachment has one. "
                      "Use one heading line MANIFEST followed by one file per line.")
