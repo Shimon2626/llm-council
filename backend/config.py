@@ -93,15 +93,18 @@ def update_api_keys(nvidia_api_key=None, openrouter_api_key=None):
 # 2026-10-28 live re-check: NVIDIA no longer lists kimi-k3, returns 410 for glm-5.3, and hangs on gemma-4-31b-it and
 # deepseek-v4.1-flash, so those seats are OpenRouter-only (paid) — see the per-seat comments below.
 COUNCIL_MODELS = [
-    {"openrouter": "moonshotai/kimi-k3"},  # not in NVIDIA /v1/models as of 2026-10-28
-    {"openrouter": "z-ai/glm-5.3"},  # NVIDIA returns 410 Gone as of 2026-10-28
+    {"openrouter": "moonshotai/kimi-k3.1-pro"},  # kimi-k3 was not in NVIDIA /v1/models on 2026-10-28; this version not probed there
+    {"openrouter": "z-ai/glm-5.4"},  # NVIDIA returned 410 for glm-5.3 on 2026-10-28; this version not probed there
     {"nvidia": "nvidia/nemotron-3-ultra-550b-a55b", "openrouter_free": "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter": "nvidia/nemotron-3-ultra-550b-a55b"},
     {"openrouter_free": "google/gemma-4-31b-it:free", "openrouter": "google/gemma-4-31b-it"},  # NVIDIA hangs (3/3 probes >45s, 2026-10-28); free OpenRouter variant first
-    {"openrouter": "deepseek/deepseek-v4.1-flash"},  # NVIDIA call hangs (3/3 probes >25s, 2026-10-28)
+    {"openrouter": "deepseek/deepseek-v4.1-flash-1214"},  # NVIDIA hung on deepseek-v4.1-flash on 2026-10-28; this version not probed there
 ]
 
 # Chairman model - synthesizes final response
-CHAIRMAN_MODEL = {"openrouter": "moonshotai/kimi-k3"}  # no NVIDIA listing as of 2026-10-28
+CHAIRMAN_MODEL = {"openrouter": "moonshotai/kimi-k3.1-pro"}  # kimi-k3 had no NVIDIA listing on 2026-10-28; this version not probed there
+
+# Cheap, fast model that names a conversation after its first message.
+TITLE_MODEL = os.getenv("COUNCIL_TITLE_MODEL", "google/gemini-3.5-flash-lite")
 
 # Data directory for conversation storage
 DATA_DIR = "data/conversations"
@@ -240,21 +243,19 @@ AVAILABLE_MODELS = {
     "openrouter": [
         "google/gemma-4-31b-it:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "thinkingmachines/inkling:free",
-        "poolside/laguna-s-2.1:free",
-        "moonshotai/kimi-k3",
-        "openai/gpt-6.1-sol",
-        "openai/gpt-6.1-sol-pro",
-        "anthropic/claude-opus-5.5",
-        "anthropic/claude-sonnet-5.5",
-        "anthropic/claude-fable-5.1",
+        "moonshotai/kimi-k3.1-pro",
+        "openai/gpt-6.2-sol",
+        "openai/gpt-6.2-sol-pro",
+        "anthropic/claude-opus-5.6",
+        "anthropic/claude-sonnet-5.6",
+        "anthropic/claude-fable-5.2",
         "google/gemini-3.8-flash",
         "google/gemini-3.1-pro-preview",
         "x-ai/grok-4.7",
         "qwen/qwen3.8-max-prime",
-        "z-ai/glm-5.3",
+        "z-ai/glm-5.4",
         "deepseek/deepseek-v4-pro-0813",
-        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4.1-flash-1214",
         "mistralai/mistral-medium-3-5",
         "perplexity/sonar-pro",
         "nvidia/nemotron-3-ultra-550b-a55b",

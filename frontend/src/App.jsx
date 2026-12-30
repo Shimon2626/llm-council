@@ -62,7 +62,7 @@ function App() {
     setCurrentConversationId(id);
   };
 
-  const handleSendMessage = async (content, councilModels, chairmanModel, councilMaxTokens, chairmanMaxTokens, webSearch) => {
+  const handleSendMessage = async (content, councilModels, chairmanModel, councilMaxTokens, chairmanMaxTokens, webSearch, runSettings) => {
     if (!currentConversationId) return;
 
     const controller = new AbortController();
@@ -192,12 +192,19 @@ function App() {
           case 'error':
             console.error('Stream error:', event.message);
             setIsLoading(false);
+            setCurrentConversation((prev) => {
+              const messages = [...prev.messages];
+              const last = messages[messages.length - 1];
+              messages[messages.length - 1] = { ...last, loading: {} };
+              return { ...prev, messages };
+            });
+            alert(event.message);
             break;
 
           default:
             console.log('Unknown event type:', eventType);
         }
-      }, councilModels, chairmanModel, councilMaxTokens, chairmanMaxTokens, controller.signal, webSearch);
+      }, councilModels, chairmanModel, councilMaxTokens, chairmanMaxTokens, controller.signal, webSearch, runSettings);
     } catch (error) {
       const wasStopped = error.name === 'AbortError';
       if (!wasStopped) {
