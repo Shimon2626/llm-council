@@ -26,7 +26,18 @@ async function errorFromResponse(response, fallback) {
 async function postFile(path, file, fallback) {
   const formData = new FormData();
   formData.append('file', file);
-  const response = await fetch(`${API_BASE}${path}`, { method: 'POST', body: formData });
+  const post = () => fetch(`${API_BASE}${path}`, { method: 'POST', body: formData });
+  let response;
+  try {
+    response = await post();
+  } catch {
+    // The upload never got an answer (dropped tunnel, restart). Extraction
+    // costs nothing and is safe to repeat.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    response = await post().catch(() => {
+      throw new Error('the upload did not reach the server after two tries; attach the file again');
+    });
+  }
   if (!response.ok) throw await errorFromResponse(response, fallback);
   return response.json();
 }

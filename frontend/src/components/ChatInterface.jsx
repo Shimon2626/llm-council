@@ -36,6 +36,7 @@ export default function ChatInterface({
   conversation,
   onSendMessage,
   onStopMessage,
+  onNewConversation,
   isLoading,
 }) {
   const [input, setInput] = useState('');
@@ -77,11 +78,14 @@ export default function ChatInterface({
   const [customChairmanError, setCustomChairmanError] = useState('');
   const [costEstimate, setCostEstimate] = useState(null);
   const [estimating, setEstimating] = useState(false);
-  const messagesEndRef = useRef(null);
+  const messagesContainerRef = useRef(null);
   const fileInputRef = useRef(null);
 
+  // Scroll only the message list. scrollIntoView also scrolls the clipped
+  // parents, which pushed the sidebar off screen until the page was reloaded.
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const box = messagesContainerRef.current;
+    box?.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -702,7 +706,7 @@ export default function ChatInterface({
     <div className="chat-interface">
       {topbar}
 
-      <div className="messages-container">
+      <div className="messages-container" ref={messagesContainerRef}>
         {conversation.messages.length === 0 ? (
           <div className="empty-state">
             <h2>Start a conversation</h2>
@@ -819,8 +823,15 @@ export default function ChatInterface({
           </div>
         )}
 
-        <div ref={messagesEndRef} />
       </div>
+
+      {conversation.messages.length > 0 && !isLoading && (
+        <div className="run-finished-bar">
+          <button type="button" className="send-button" onClick={onNewConversation}>
+            + New conversation
+          </button>
+        </div>
+      )}
 
       {conversation.messages.length === 0 && (
         <form className="input-form-wrapper" onSubmit={handleSubmit}>
@@ -855,14 +866,15 @@ export default function ChatInterface({
           )}
           {(() => {
             const extracted = attachments.filter((a) => a.kind === 'extracted');
-            const extractedChars = extracted.reduce((n, a) => n + (a.textChars || 0), 0);
+            // Every attachment is sent to the seats, plain-text ones too.
+            const extractedChars = attachments.reduce((n, a) => n + (a.textChars || a.content?.length || 0), 0);
             const cut = extracted.filter((a) => attachmentCutOff(a.textChars || 0, runSettings.max_office_extract_chars, a.truncated));
             const seatsCap = seatsCapTokens(selectedSeats.length, runSettings.stage1_max_tokens);
             return (
               <div className="run-estimate">
                 <div>
                   Estimated input per seat: about {estimateInputTokens(extractedChars, input.length).toLocaleString()} tokens
-                  {' '}(extracted chars + prompt chars) / 3.6
+                  {' '}(attached chars + prompt chars) / 3.6
                 </div>
                 <div>Largest possible output per seat = {runSettings.stage1_max_tokens || 'server default'} tokens</div>
                 {selectedSeats.length > 0 && seatsCap !== null && (

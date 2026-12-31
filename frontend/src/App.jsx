@@ -246,6 +246,7 @@ function App() {
         conversation={currentConversation}
         onSendMessage={handleSendMessage}
         onStopMessage={handleStopMessage}
+        onNewConversation={handleNewConversation}
         isLoading={isLoading}
       />
     </div>
