@@ -1,5 +1,6 @@
 .chat-interface {
   flex: 1;
+  min-width: 0; /* wide tables must not push the sidebar off screen */
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -481,3 +482,11 @@
 
 .attachment-chip-prompt { margin-left: 6px; padding: 0 6px; font-size: 11px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; opacity: 0.7; }
 .attachment-chip-prompt-on { opacity: 1; font-weight: 600; background: rgba(80, 140, 255, 0.2); }
+
+.run-finished-bar {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  border-top: 1px solid #e0e0e0;
+  background: #fafafa;
+}
